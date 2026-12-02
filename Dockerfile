@@ -3,7 +3,7 @@ FROM node:24-alpine
 
 ENV NODE_ENV=production
 # The port the app listens on. Must match container_port in infra/variables.tf.
-ENV PORT=3000
+ENV PORT=8080
 
 WORKDIR /app
 COPY app/package.json app/server.js ./
