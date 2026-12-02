@@ -15,6 +15,18 @@ variable "github_repo" {
   type        = string
 }
 
+variable "github_sub_prefix" {
+  description = <<-EOT
+    Optional. The start of the OIDC "sub" claim GitHub sends for this repo.
+    Newer repos use an immutable form that includes numeric IDs, for example
+    "repo:owner@12345/name@67890". Get it with:
+      gh api repos/OWNER/REPO/actions/oidc/customization/sub --jq .sub_claim_prefix
+    Leave empty for the classic "repo:owner/name" form.
+  EOT
+  type        = string
+  default     = ""
+}
+
 variable "container_port" {
   description = "Port the app listens on inside the container (PORT in the Dockerfile)."
   type        = number

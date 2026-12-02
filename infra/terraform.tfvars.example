@@ -3,3 +3,7 @@ github_repo = "your-github-username/fargate-demo"
 
 # Optional: get alarm emails. You must click the confirmation link AWS sends.
 # alert_email = "you@example.com"
+
+# Only if the pipeline fails with "Not authorized to perform sts:AssumeRoleWithWebIdentity":
+# gh api repos/OWNER/REPO/actions/oidc/customization/sub --jq .sub_claim_prefix
+# github_sub_prefix = "repo:owner@12345/fargate-demo@67890"
