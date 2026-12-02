@@ -1,0 +1,101 @@
+name: deploy
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "infra/**"
+  workflow_dispatch: # also allow a manual run from the Actions tab
+
+# id-token: write is what lets this run ask GitHub for the OIDC token
+# that AWS exchanges for temporary credentials.
+permissions:
+  id-token: write
+  contents: read
+
+# Never run two deploys at once; queue the second one.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-east-1 # must match var.region in infra/variables.tf
+  PROJECT: fargate-demo # must match var.project (ECR repo, cluster, service, task family)
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm test
+        working-directory: app
+
+  deploy:
+    needs: test # a failing test stops the deploy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assume the AWS deploy role (OIDC, no stored keys)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push the image, tagged with the commit SHA
+        id: build
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/${{ env.PROJECT }}:${{ github.sha }}
+        run: |
+          docker build --build-arg GIT_SHA=${{ github.sha }} -t "$IMAGE" .
+          docker push "$IMAGE"
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+
+      - name: Download the current task definition
+        run: |
+          aws ecs describe-task-definition \
+            --task-definition "$PROJECT" \
+            --query taskDefinition > task-definition.json
+
+      - name: Swap in the new image
+        id: render
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: task-definition.json
+          container-name: app
+          image: ${{ steps.build.outputs.image }}
+
+      # Registers a new task definition revision, points the service at it,
+      # and waits until the service settles.
+      - name: Deploy to ECS and wait for it to be stable
+        id: deploy
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.render.outputs.task-definition }}
+          cluster: ${{ env.PROJECT }}
+          service: ${{ env.PROJECT }}
+          wait-for-service-stability: true
+
+      # "Stable" is not the same as "deployed". If the new tasks never get
+      # healthy, the ECS circuit breaker rolls back to the old version, and a
+      # rolled-back service is stable too. So check which version is running.
+      - name: Verify the new version is the one actually running
+        env:
+          EXPECTED: ${{ steps.deploy.outputs.task-definition-arn }}
+        run: |
+          RUNNING=$(aws ecs describe-services --cluster "$PROJECT" --services "$PROJECT" \
+            --query "services[0].taskDefinition" --output text)
+          echo "expected: $EXPECTED"
+          echo "running:  $RUNNING"
+          if [ "$RUNNING" != "$EXPECTED" ]; then
+            echo "::error::ECS rolled this deployment back. The previous version is still serving traffic."
+            exit 1
+          fi

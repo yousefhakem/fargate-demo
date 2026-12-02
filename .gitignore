@@ -1,0 +1,15 @@
+# Terraform: state can contain secrets and must never be committed
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+
+# CI scratch file
+task-definition.json
+
+node_modules/
+
+# Personal notes, not for the public repo
+RUNBOOK.md

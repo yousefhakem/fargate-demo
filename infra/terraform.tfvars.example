@@ -1,0 +1,5 @@
+# Copy to terraform.tfvars (the runbook generates it for you).
+github_repo = "your-github-username/fargate-demo"
+
+# Optional: get alarm emails. You must click the confirmation link AWS sends.
+# alert_email = "you@example.com"
